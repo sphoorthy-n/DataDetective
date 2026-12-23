@@ -1,0 +1,7 @@
+langchain
+langchain-ollama
+numpy
+pandas
+psycopg[binary]
+pydantic-settings
+pytest

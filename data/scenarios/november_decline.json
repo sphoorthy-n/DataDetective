@@ -1,0 +1,16 @@
+{
+  "name": "november_decline",
+  "description": "Orders grow in November, but supplier costs, shipping surcharges and deeper discounts cut contribution profit.",
+  "seed": 42,
+  "start": "2025-12-01",
+  "months": 12,
+  "orders": 10000,
+  "events": [
+    {"effect": "order_volume", "start": "2026-11-01", "multiplier": 1.2},
+    {"effect": "unit_cost", "start": "2026-11-01", "multiplier": 1.14, "category": "Electronics"},
+    {"effect": "unit_cost", "start": "2026-11-01", "multiplier": 1.1, "category": "Home"},
+    {"effect": "shipping_cost", "start": "2026-11-01", "multiplier": 1.7, "region": "North"},
+    {"effect": "shipping_cost", "start": "2026-11-01", "multiplier": 1.5, "region": "East"},
+    {"effect": "discount_rate", "start": "2026-11-01", "multiplier": 1.3}
+  ]
+}
