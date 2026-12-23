@@ -13,7 +13,7 @@ from database.connection import connect_owner
 DEFAULT_SCENARIO = ROOT / "data" / "scenarios" / "november_decline.json"
 
 # Parents before children, so foreign keys hold while loading.
-TABLES = ["products", "product_costs", "orders", "order_items", "shipments", "returns"]
+TABLES = ["products", "product_costs", "customers", "orders", "order_items", "shipments", "returns"]
 
 # category: (price range, cost as a share of price, return probability, demand share)
 CATEGORIES = {
@@ -37,11 +37,10 @@ PRODUCT_NAMES = {
 }
 # region: (share of orders, average shipping cost per order)
 REGIONS = {"North": (0.30, 115), "South": (0.28, 105), "East": (0.20, 135), "West": (0.22, 110)}
+NEW_CUSTOMER_SHARE = 0.4
 
 
 class Event(BaseModel):
-    """Multiplies one driver from `start` onwards, optionally for one category or region."""
-
     model_config = ConfigDict(extra="forbid")
 
     effect: Literal[
@@ -68,7 +67,6 @@ class Scenario(BaseModel):
 
     def multiplier(self, effect: str, day: date, category: str | None = None,
                    region: str | None = None) -> float:
-        """Combined effect of every matching event on a given day."""
         result = 1.0
         for e in self.events:
             if (
@@ -102,7 +100,6 @@ def _products(rng: np.random.Generator) -> pd.DataFrame:
 
 
 def _product_costs(products: pd.DataFrame, scenario: Scenario) -> pd.DataFrame:
-    """One row per product each time its supplier cost changes."""
     changes = {scenario.start}
     for e in scenario.events:
         if e.effect == "unit_cost":
@@ -132,7 +129,6 @@ def _order_dates(rng: np.random.Generator, scenario: Scenario) -> list[date]:
 
 
 def generate(scenario: Scenario) -> dict[str, pd.DataFrame]:
-    """Build every table. The same scenario always produces the same data."""
     rng = np.random.default_rng(scenario.seed)
     products = _products(rng)
     costs = _product_costs(products, scenario)
@@ -143,12 +139,21 @@ def generate(scenario: Scenario) -> dict[str, pd.DataFrame]:
     region_names = list(REGIONS)
     region_shares = [share for share, _ in REGIONS.values()]
 
-    orders, items, shipments, returns = [], [], [], []
+    customers, orders, items, shipments, returns = [], [], [], [], []
+    past_buyers: dict[str, list[int]] = {name: [] for name in REGIONS}
     demand_cache: dict[date, np.ndarray] = {}
 
     for order_id, day in enumerate(_order_dates(rng, scenario), start=1):
         region = str(rng.choice(region_names, p=region_shares))
-        orders.append((order_id, f"ORD-{order_id:06d}", day, region))
+
+        buyers = past_buyers[region]
+        if not buyers or rng.random() < NEW_CUSTOMER_SHARE:
+            customer_id = len(customers) + 1
+            customers.append((customer_id, day, region))
+            buyers.append(customer_id)
+        else:
+            customer_id = buyers[rng.integers(len(buyers))]
+        orders.append((order_id, f"ORD-{order_id:06d}", customer_id, day, region))
 
         if day not in demand_cache:
             w = np.array([
@@ -189,8 +194,10 @@ def generate(scenario: Scenario) -> dict[str, pd.DataFrame]:
     return {
         "products": products[["product_id", "name", "category", "list_price"]],
         "product_costs": costs,
+        "customers": pd.DataFrame(
+            customers, columns=["customer_id", "first_order_date", "region"]),
         "orders": pd.DataFrame(
-            orders, columns=["order_id", "order_number", "order_date", "region"]),
+            orders, columns=["order_id", "order_number", "customer_id", "order_date", "region"]),
         "order_items": pd.DataFrame(
             items, columns=["order_item_id", "order_id", "product_id", "quantity",
                             "unit_price", "discount_amount", "unit_cost"]),
@@ -203,7 +210,6 @@ def generate(scenario: Scenario) -> dict[str, pd.DataFrame]:
 
 
 def load(tables: dict[str, pd.DataFrame]) -> None:
-    """Replace the contents of DataDetective's tables in one transaction."""
     schema = (ROOT / "database" / "schema.sql").read_text()
     with connect_owner() as conn, conn.cursor() as cur:
         cur.execute(schema)
@@ -216,7 +222,7 @@ def load(tables: dict[str, pd.DataFrame]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("scenario", nargs="?", type=Path, default=DEFAULT_SCENARIO)
     scenario = load_scenario(parser.parse_args().scenario)
     tables = generate(scenario)

@@ -12,9 +12,16 @@ CREATE TABLE IF NOT EXISTS product_costs (
     PRIMARY KEY (product_id, effective_from)
 );
 
+CREATE TABLE IF NOT EXISTS customers (
+    customer_id       integer PRIMARY KEY,
+    first_order_date  date NOT NULL,
+    region            text NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS orders (
     order_id      integer PRIMARY KEY,
     order_number  text NOT NULL,
+    customer_id   integer NOT NULL REFERENCES customers,
     order_date    date NOT NULL,
     region        text NOT NULL
 );
@@ -45,6 +52,7 @@ CREATE TABLE IF NOT EXISTS returns (
 );
 
 CREATE INDEX IF NOT EXISTS orders_order_date_idx ON orders (order_date);
+CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON orders (customer_id);
 CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items (order_id);
 CREATE INDEX IF NOT EXISTS shipments_order_id_idx ON shipments (order_id);
 CREATE INDEX IF NOT EXISTS returns_order_item_id_idx ON returns (order_item_id);
@@ -68,5 +76,5 @@ $$;
 ALTER ROLE datadetective_reader SET default_transaction_read_only = on;
 ALTER ROLE datadetective_reader SET statement_timeout = '10s';
 GRANT USAGE ON SCHEMA public TO datadetective_reader;
-GRANT SELECT ON products, product_costs, orders, order_items, shipments, returns
+GRANT SELECT ON products, product_costs, customers, orders, order_items, shipments, returns
     TO datadetective_reader;
